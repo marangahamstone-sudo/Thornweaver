@@ -1,0 +1,10 @@
+{
+  "name": "Remix Thornweaver",
+  "description": "An acrobatic 2D silk-and-needle action platformer with a Voice Wake-Word Resonance mechanic, keyboard \u0026 mouse controls, and Godot 4 GDScript export.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
