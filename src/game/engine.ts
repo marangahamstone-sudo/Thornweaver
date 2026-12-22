@@ -319,6 +319,8 @@ export class ThornweaverEngine {
   private justReleased = new Set<string>();
   private mouseClientX = 640;
   private mouseClientY = 360;
+  private mouseCanvasX = 640;
+  private mouseCanvasY = 360;
   private pointerAimActive = false;
   private externalWakeQueued = false;
   private lastTranscript = '';
@@ -567,13 +569,18 @@ export class ThornweaverEngine {
     this.handleResize();
   };
 
+  private onFullscreenChange = (): void => {
+    this.handleResize();
+  };
+
   private attachEvents(): void {
+    const observeTarget = this.canvas.parentElement ?? this.canvas;
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
-      this.resizeObserver.observe(this.canvas);
-    } else {
-      window.addEventListener('resize', this.onWindowResize);
+      this.resizeObserver.observe(observeTarget);
     }
+    window.addEventListener('resize', this.onWindowResize);
+    document.addEventListener('fullscreenchange', this.onFullscreenChange);
 
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -581,6 +588,7 @@ export class ThornweaverEngine {
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     this.canvas.addEventListener('mousemove', this.onMouseMove);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
+    this.canvas.addEventListener('click', this.onClick);
     this.canvas.addEventListener('contextmenu', this.onContextMenu);
   }
 
@@ -589,23 +597,38 @@ export class ThornweaverEngine {
     this.stopLoop();
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.onWindowResize);
+    document.removeEventListener('fullscreenchange', this.onFullscreenChange);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.canvas.removeEventListener('mousemove', this.onMouseMove);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    this.canvas.removeEventListener('click', this.onClick);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
   }
 
   private handleResize(): void {
-    const rect = this.canvas.getBoundingClientRect();
-    this.viewWidth = Math.max(320, rect.width || window.innerWidth);
-    this.viewHeight = Math.max(240, rect.height || window.innerHeight);
+    const container = this.canvas.parentElement;
+    const rect = container?.getBoundingClientRect() ?? this.canvas.getBoundingClientRect();
+    const cssWidth = Math.max(320, rect.width || window.innerWidth);
+    const cssHeight = Math.max(240, rect.height || window.innerHeight);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(this.viewWidth * this.dpr);
-    this.canvas.height = Math.round(this.viewHeight * this.dpr);
+    const bufferWidth = Math.max(320, Math.round(cssWidth * this.dpr));
+    const bufferHeight = Math.max(240, Math.round(cssHeight * this.dpr));
+    if (this.canvas.width !== bufferWidth || this.canvas.height !== bufferHeight) {
+      this.canvas.width = bufferWidth;
+      this.canvas.height = bufferHeight;
+    }
+    this.viewWidth = this.canvas.width / this.dpr;
+    this.viewHeight = this.canvas.height / this.dpr;
+    const mapped = this.clientToCanvas(this.mouseClientX, this.mouseClientY);
+    this.mouseCanvasX = mapped.x;
+    this.mouseCanvasY = mapped.y;
     this.rebuildBgCache();
+    if (this.phase === 'paused' || this.phase === 'gameover') {
+      this.render();
+    }
   }
 
   private rebuildBgCache(): void {
@@ -625,14 +648,60 @@ export class ThornweaverEngine {
     this.bgCacheCanvas = offscreen;
   }
 
-  public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+  private getCanvasContentRect(): {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    scaleX: number;
+    scaleY: number;
+  } {
     const rect = this.canvas.getBoundingClientRect();
-    const scale = this.viewHeight / VIRTUAL_HEIGHT;
-    const localX = clientX - rect.left;
-    const localY = clientY - rect.top;
+    const safeRectW = rect.width > 0 ? rect.width : this.viewWidth;
+    const safeRectH = rect.height > 0 ? rect.height : this.viewHeight;
+    const canvasW = this.canvas.width > 0 ? this.canvas.width : safeRectW * this.dpr;
+    const canvasH = this.canvas.height > 0 ? this.canvas.height : safeRectH * this.dpr;
+    const canvasAspect = canvasW / canvasH;
+    const rectAspect = safeRectW / safeRectH;
+
+    let drawW = safeRectW;
+    let drawH = safeRectH;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (Math.abs(canvasAspect - rectAspect) > 0.002) {
+      if (rectAspect > canvasAspect) {
+        drawW = safeRectH * canvasAspect;
+        offsetX = (safeRectW - drawW) * 0.5;
+      } else {
+        drawH = safeRectW / canvasAspect;
+        offsetY = (safeRectH - drawH) * 0.5;
+      }
+    }
+
     return {
-      x: this.camX + localX / scale,
-      y: this.camY + localY / scale,
+      left: rect.left + offsetX,
+      top: rect.top + offsetY,
+      width: drawW,
+      height: drawH,
+      scaleX: canvasW / drawW,
+      scaleY: canvasH / drawH,
+    };
+  }
+
+  private clientToCanvas(clientX: number, clientY: number): { x: number; y: number } {
+    const box = this.getCanvasContentRect();
+    const gameX = (clientX - box.left) * box.scaleX;
+    const gameY = (clientY - box.top) * box.scaleY;
+    return { x: gameX, y: gameY };
+  }
+
+  public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const { x: gameX, y: gameY } = this.clientToCanvas(clientX, clientY);
+    const canvasH = this.canvas.height > 0 ? this.canvas.height : this.viewHeight * this.dpr;
+    const worldScale = canvasH / VIRTUAL_HEIGHT;
+    return {
+      x: this.camX + gameX / worldScale,
+      y: this.camY + gameY / worldScale,
     };
   }
 
@@ -674,17 +743,22 @@ export class ThornweaverEngine {
     }
   };
 
-  private onMouseMove = (e: MouseEvent): void => {
+  private updatePointerFromMouseEvent(e: MouseEvent): void {
     this.mouseClientX = e.clientX;
     this.mouseClientY = e.clientY;
+    const mapped = this.clientToCanvas(e.clientX, e.clientY);
+    this.mouseCanvasX = mapped.x;
+    this.mouseCanvasY = mapped.y;
     this.pointerAimActive = true;
+  }
+
+  private onMouseMove = (e: MouseEvent): void => {
+    this.updatePointerFromMouseEvent(e);
   };
 
   private onMouseDown = (e: MouseEvent): void => {
     if (this.phase !== 'playing') return;
-    this.mouseClientX = e.clientX;
-    this.mouseClientY = e.clientY;
-    this.pointerAimActive = true;
+    this.updatePointerFromMouseEvent(e);
     if (e.button === 0) {
       this.justPressed.add('Mouse0');
     } else if (e.button === 2) {
@@ -696,6 +770,11 @@ export class ThornweaverEngine {
         this.justPressed.add(this.keybinds.wake);
       }
     }
+  };
+
+  private onClick = (e: MouseEvent): void => {
+    if (this.phase !== 'playing') return;
+    this.updatePointerFromMouseEvent(e);
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -4556,14 +4635,23 @@ export class ThornweaverEngine {
           }
         : null;
 
-    const scale = this.viewHeight / VIRTUAL_HEIGHT;
+    const box = this.getCanvasContentRect();
+    const cssScale = box.height / VIRTUAL_HEIGHT;
     const projectedSpeech: NpcSpeechBubble | null = this.activeNpcAnchor
       ? {
           id: this.activeNpcAnchor.id,
           speaker: this.activeNpcAnchor.speaker,
           text: this.activeNpcAnchor.text,
-          screenX: clamp((this.activeNpcAnchor.worldX - this.camX) * scale, 150, this.viewWidth - 150),
-          screenY: clamp((this.activeNpcAnchor.worldY - this.camY) * scale, 110, this.viewHeight - 180),
+          screenX: clamp(
+            box.left + (this.activeNpcAnchor.worldX - this.camX) * cssScale,
+            box.left + 150,
+            box.left + Math.max(150, box.width - 150)
+          ),
+          screenY: clamp(
+            box.top + (this.activeNpcAnchor.worldY - this.camY) * cssScale,
+            box.top + 110,
+            box.top + Math.max(110, box.height - 180)
+          ),
         }
       : null;
     this.npcSpeech = projectedSpeech;
@@ -4716,7 +4804,7 @@ export class ThornweaverEngine {
     ctx.scale(this.dpr, this.dpr);
 
     // Clear deep obsidian indigo cavern sky
-    ctx.fillStyle = '#0b0d14';
+    ctx.fillStyle = '#080a10';
     ctx.fillRect(0, 0, this.viewWidth, this.viewHeight);
 
     const scale = this.viewHeight / VIRTUAL_HEIGHT;
@@ -5332,9 +5420,8 @@ export class ThornweaverEngine {
   }
 
   private renderAimReticle(ctx: CanvasRenderingContext2D): void {
-    const rect = this.canvas.getBoundingClientRect();
-    const x = this.mouseClientX - rect.left;
-    const y = this.mouseClientY - rect.top;
+    const x = this.mouseCanvasX / this.dpr;
+    const y = this.mouseCanvasY / this.dpr;
     ctx.save();
     ctx.strokeStyle = 'rgba(236, 230, 216, 0.65)';
     ctx.lineWidth = 1.5;

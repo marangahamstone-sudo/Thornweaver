@@ -957,14 +957,14 @@ export default function App() {
   const pauseCompletionPct = Math.max(hud.completionPct, activeSaveSlot?.completionPct ?? 0);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#0b0d14]">
+    <main className="relative h-screen w-screen overflow-hidden select-none bg-[#080a10]">
       {/* Isolated Canvas2D Container */}
-      <div className="absolute inset-0">
+      <div className="absolute inset-0 z-0 flex items-center justify-center overflow-hidden bg-[#080a10]">
         <canvas
           ref={canvasRef}
           data-testid="game-canvas"
           tabIndex={0}
-          className="block h-full w-full outline-none"
+          className="block h-full w-full object-contain outline-none"
         />
       </div>
 

@@ -33,19 +33,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   bestScore,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden bg-[#0b0d14]">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between overflow-hidden bg-[#080a10]">
       {/* Illustrated Key-Art Backdrop */}
       <img
         src={titleBgUrl}
         alt="Thornweaver cathedral key art"
         referrerPolicy="no-referrer"
-        className="absolute inset-0 h-full w-full object-cover object-center"
+        className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center"
       />
 
       {/* Measured contrast scrim preserving the calm left 40% negative space */}
       <div
         aria-hidden="true"
-        className="absolute inset-0"
+        className="pointer-events-none absolute inset-0 z-[1]"
         style={{
           background:
             'linear-gradient(95deg, rgba(9,11,18,0.94) 0%, rgba(10,12,19,0.76) 38%, rgba(10,12,19,0.20) 72%, rgba(10,12,19,0.38) 100%)',
@@ -53,7 +53,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
       <div
         aria-hidden="true"
-        className="absolute inset-x-0 bottom-0 h-28"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-28"
         style={{
           background:
             'linear-gradient(to top, rgba(9,11,18,0.94) 0%, rgba(10,12,19,0) 100%)',

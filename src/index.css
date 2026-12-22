@@ -8,12 +8,12 @@
   }
 
   html, body, #root {
-    width: 100%;
-    height: 100%;
     margin: 0;
     padding: 0;
+    width: 100vw;
+    height: 100vh;
     overflow: hidden;
-    background-color: #0b0d14;
+    background-color: #080a10;
     font-family: var(--font-body);
     user-select: none;
   }
